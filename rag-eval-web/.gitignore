@@ -1,0 +1,20 @@
+# 가상환경·캐시
+.venv/
+venv/
+__pycache__/
+*.pyc
+# 실행할 때마다 생기는 결과 파일
+/results/
+# 비밀 정보
+.env
+*.key
+# OS
+.DS_Store
+Thumbs.db
+# 저장된 임베딩
+/cache/
+# 데이터는 저장소에 올리지 않음
+/data/*
+!/data/README.md
+/experiments/data/
+/experiments/results/per_item/

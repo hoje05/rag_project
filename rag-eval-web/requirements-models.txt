@@ -1,0 +1,5 @@
+# Hugging Face 모델(KURE-v1, EXAONE 등)을 이 PC에서 직접 돌릴 때만 필요
+sentence-transformers
+transformers
+accelerate
+torch

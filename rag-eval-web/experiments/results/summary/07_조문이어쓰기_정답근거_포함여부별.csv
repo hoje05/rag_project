@@ -1,0 +1,7 @@
+﻿모델,정답 근거 포함,정확 일치,띄어쓰기 무시 일치,건수
+EXAONE 3.5 2.4B,False,0.0,0.0,10
+EXAONE 3.5 2.4B,True,0.1,0.14,50
+Kanana 2 3B,False,0.0,0.0,10
+Kanana 2 3B,True,0.58,0.66,50
+Qwen3.5-4B,False,0.0,0.0,10
+Qwen3.5-4B,True,0.76,0.98,50

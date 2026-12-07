@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG 파이프라인 평가</title>
+<style>
+:root {
+  --bg: #f6f6f4; --surface: #ffffff; --line: #e3e3df; --text: #191919; --text-2: #666666; --text-3: #8a8a86;
+  --accent: #257de0; --accent-soft: #e8f1fc;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac;
+  --ev-all: #0aac23; --ev-partial: #fbb315; --ev-none: #dc3c3d; --ev-unknown: #c9c9c5;
+  --ok: #0a7d1c; --bad: #c62f30;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111111; --surface: #191919; --line: #2e2e2e; --text: #efefef; --text-2: #9c9c9c; --text-3: #7a7a7a;
+    --accent: #338ced; --accent-soft: #1b2a3d;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b;
+    --ev-unknown: #4a4a4a; --ok: #3ccf54; --bad: #f06a6b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif; }
+header { padding: 18px 24px 8px; }
+header h1 { font-size: 20px; margin: 0; }
+header p { margin: 4px 0 0; color: var(--text-2); }
+main { display: grid; grid-template-columns: minmax(330px, 420px) 1fr; gap: 18px; padding: 12px 24px 40px; align-items: start; }
+#settings, #results { min-width: 0; }
+@media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); padding: 10px 12px 40px; } header { padding: 14px 12px 4px; } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
+.card h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+.card h2 .num { width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 12px; display: inline-grid; place-items: center; flex: none; }
+.card h2 .opt { font-weight: 400; color: var(--text-3); font-size: 12px; }
+label { display: block; font-size: 12px; color: var(--text-2); margin: 8px 0 3px; }
+input[type=text], input[type=password], input[type=number], select, textarea {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); font: inherit; font-size: 16px;
+}
+@media (min-width: 961px) { input[type=text], input[type=password], input[type=number], select, textarea { font-size: 13px; } }
+textarea { resize: vertical; min-height: 70px; }
+.row { display: flex; gap: 8px; } .row > * { flex: 1; }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 4px; }
+.checks label, .radio label { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 13px; margin: 0; cursor: pointer; }
+.radio { display: flex; flex-direction: column; gap: 6px; }
+.radio label { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.radio label.disabled { opacity: .45; cursor: not-allowed; }
+.radio small { color: var(--text-3); display: block; }
+button { font: inherit; font-size: 13px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--text); padding: 7px 12px; cursor: pointer; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; padding: 10px 16px; width: 100%; font-size: 14px; }
+.card.quick { padding: 14px 16px; }
+.hint.warn { color: var(--warn, #b26b00); }
+button.small { padding: 4px 9px; font-size: 12px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.hint { font-size: 12px; color: var(--text-3); margin: 6px 0 0; }
+.status { font-size: 12.5px; margin-top: 8px; padding: 8px 10px; border-radius: 7px; background: var(--bg); color: var(--text-2); }
+.status.ok { color: var(--ok); } .status.err { color: var(--bad); }
+.models { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.model { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; }
+.model .info { flex: 1; min-width: 0; }
+.model .info b { display: block; font-size: 13px; }
+.model .info span { color: var(--text-3); font-size: 11.5px; word-break: break-all; }
+details summary { cursor: pointer; font-size: 12.5px; color: var(--accent); margin-top: 8px; }
+.drop { border: 1.5px dashed var(--line); border-radius: 8px; padding: 12px; text-align: center; color: var(--text-2); font-size: 12.5px; }
+.drop input { margin-top: 6px; max-width: 100%; }
+.progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 10px; }
+.progress > div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+.empty { text-align: center; color: var(--text-3); padding: 60px 20px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+.kpi .v { font-size: 22px; font-weight: 650; } .kpi .k { font-size: 12px; color: var(--text-2); }
+.chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.chart-head p { margin: 0 0 6px; color: var(--text-2); font-size: 12.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-2); margin: 4px 0 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+svg text { fill: var(--text-2); font-size: 11.5px; font-family: inherit; }
+svg .axis { stroke: var(--line); }
+svg .val { fill: var(--text); font-size: 11px; }
+svg .inlabel { fill: #fff; font-size: 11px; font-weight: 600; }
+.tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 7px 10px; border-radius: 7px; font-size: 12px; line-height: 1.45; z-index: 10; display: none; max-width: 280px; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--text-2); font-weight: 600; font-size: 12px; white-space: nowrap; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.scroll { overflow-x: auto; }
+.pill { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11.5px; white-space: nowrap; }
+.pill.all { background: color-mix(in srgb, var(--ev-all) 18%, transparent); color: var(--ok); }
+.pill.partial { background: color-mix(in srgb, var(--ev-partial) 25%, transparent); color: #8a5f00; }
+.pill.none { background: color-mix(in srgb, var(--ev-none) 16%, transparent); color: var(--bad); }
+.pill.unknown { background: var(--bg); color: var(--text-3); }
+.pill.ok { color: var(--ok); } .pill.bad { color: var(--bad); }
+@media (prefers-color-scheme: dark) { .pill.partial { color: #fbb315; } }
+.bar2 { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); min-width: 90px; }
+.bar2 > span { height: 100%; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.filters select { width: auto; }
+.qrow { cursor: pointer; } .qrow:hover { background: var(--bg); }
+.detail { background: var(--bg); }
+.detail .doc { border-left: 3px solid var(--line); padding: 4px 10px; margin: 6px 0; font-size: 12px; white-space: pre-wrap; }
+.detail .doc.gold { border-left-color: var(--ev-all); }
+.detail .ans { margin: 6px 0; padding: 6px 10px; background: var(--surface); border-radius: 6px; white-space: pre-wrap; font-size: 12.5px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.doc-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; font-size: 12.5px; }
+.doc-card .meta { color: var(--text-3); font-size: 11.5px; margin-bottom: 3px; }
+.doc-card .body { white-space: pre-wrap; max-height: 9em; overflow: auto; }
+.tabs { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.tabs button.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.note { font-size: 12.5px; color: var(--text-2); background: var(--bg); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RAG 파이프라인 평가</h1>
+  <p>검색이 근거를 잘 찾았는지, 생성 모델이 그 근거로 정확히 답했는지 나눠서 봅니다.</p>
+</header>
+<main>
+<section id="settings">
+  <div class="card quick">
+    <button class="primary" id="quickDemo">⚡ 빠른 데모 설정</button>
+    <p class="hint">설치 없이 1초 안에 도는 설정으로 바꾸고, data 폴더에 예시 데이터가 있으면 불러옵니다. (임베딩: 데모 TF-IDF · 언어 모델: demo · 검색어 재작성: 사용 안 함)</p>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">1</span>임베딩 모델</h2>
+    <label>종류</label>
+    <select id="embType">
+      <option value="sentence_transformers">Hugging Face (sentence-transformers, 이 PC에서 실행)</option>
+      <option value="api">OpenAI 호환 API (OpenAI · Ollama · LM Studio 등)</option>
+      <option value="tfidf">데모: 글자 2-gram TF-IDF (설치 없이 테스트용)</option>
+    </select>
+    <div id="embModelBox"><label>모델 이름</label><input type="text" id="embModel" placeholder="nlpai-lab/KURE-v1">
+      <p class="hint warn" id="embWarn">처음 한 번은 모델 다운로드와 청크 임베딩 계산에 몇 분 걸립니다. 계산한 임베딩은 cache 폴더에 저장되어 다음부터는 바로 검색합니다.</p></div>
+    <div id="embApiBox">
+      <label>API 주소 (base URL)</label><input type="text" id="embUrl" placeholder="http://localhost:11434/v1">
+      <label>API 키 <span class="opt">(로컬이면 비워 두기)</span></label><input type="password" id="embKey">
+    </div>
+    <details><summary>질의·문서 앞에 붙일 문구 (e5 계열 모델용)</summary>
+      <div class="row"><div><label>질의 접두어</label><input type="text" id="embQPre" placeholder="query: "></div>
+      <div><label>문서 접두어</label><input type="text" id="embDPre" placeholder="passage: "></div></div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">2</span>언어 모델</h2>
+    <div class="models" id="modelList"></div>
+    <details id="addModel"><summary>+ 모델 추가</summary>
+      <label>빠른 채우기</label>
+      <select id="preset">
+        <option value="">선택…</option>
+        <option value="demo">데모 모델 (검색 근거를 그대로 돌려줌, 점검용)</option>
+        <option value="ollama">Ollama (이 PC)</option>
+        <option value="openai">OpenAI API</option>
+        <option value="exaone">HF 로컬: EXAONE-3.5-2.4B</option>
+        <option value="kanana">HF 로컬: kanana-2-3b</option>
+        <option value="qwen">HF 로컬: Qwen3.5-4B</option>
+      </select>
+      <label>표시 이름</label><input type="text" id="mName" placeholder="예: exaone">
+      <label>종류</label>
+      <select id="mType">
+        <option value="api">OpenAI 호환 API</option>
+        <option value="hf">Hugging Face 로컬 (transformers, GPU 권장)</option>
+        <option value="demo">데모</option>
+      </select>
+      <div id="mModelBox"><label>모델 이름</label><input type="text" id="mModel" placeholder="예: gpt-4o-mini / exaone3.5:2.4b"></div>
+      <div id="mApiBox">
+        <label>API 주소 (base URL)</label><input type="text" id="mUrl" placeholder="https://api.openai.com/v1">
+        <label>API 키</label><input type="password" id="mKey">
+      </div>
+      <div style="margin-top:10px"><button id="addModelBtn">목록에 추가</button></div>
+      <p class="hint">모델 목록과 API 키는 이 브라우저에만 저장됩니다.</p>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">3</span>원본 데이터</h2>
+    <div class="row" style="margin-bottom:8px"><button class="small" id="sampleDev">예시 데이터 불러오기 (data 폴더)</button></div>
+    <div class="drop">.jsonl · .json · .csv · .txt · .md (여러 개 가능)<br><input type="file" id="corpusFile" multiple accept=".jsonl,.json,.csv,.tsv,.txt,.md"></div>
+    <p class="hint">jsonl은 <code>chunk_id</code>, <code>content</code> (선택: <code>provision_path</code>, <code>embed_text</code>) 열을 읽습니다. txt는 문단 단위로 자동 분할합니다.</p>
+    <div class="status" id="corpusStatus">아직 올리지 않았습니다.</div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">4</span>평가 데이터 <span class="opt">선택 사항</span></h2>
+    <div class="drop">.jsonl · .json · .csv<br><input type="file" id="evalFile" accept=".jsonl,.json,.csv,.tsv"></div>
+    <p class="hint">필요한 열: <code>question</code>, <code>answer</code>, 필수 근거 <code>gold_evidence_sets</code> 또는 <code>gold_chunk_ids</code> (선택: <code>key_facts</code>). 없어도 프롬프트 모드로 작동합니다.</p>
+    <div class="status" id="evalStatus">없음: 프롬프트로 바로 검색만 할 수 있습니다.</div>
+    <div style="margin-top:8px"><button class="small" id="evalClear" hidden>평가 데이터 빼기</button></div>
+  </div>
+
+  <div class="card">
+    <h2><span class="num">5</span>실행 설정</h2>
+    <label>실행 방식</label>
+    <div class="radio">
+      <label id="modeEvalLbl"><input type="radio" name="mode" value="eval"><span>평가 데이터로 평가<small>모든 문항을 검색·생성·채점하고 그래프로 분석</small></span></label>
+      <label><input type="radio" name="mode" value="ask" checked><span>프롬프트로 바로 검색<small>질문 하나를 임베딩 모델로 검색하고 답변 비교</small></span></label>
+    </div>
+
+    <label>검색 방식</label>
+    <div class="checks" id="methodChecks">
+      <label><input type="checkbox" value="bm25" checked>BM25</label>
+      <label><input type="checkbox" value="dense" checked>Dense(임베딩)</label>
+      <label><input type="checkbox" value="hybrid" checked>Hybrid(RRF)</label>
+    </div>
+    <div class="row">
+      <div><label>검색 근거 개수 (Top-k)</label><input type="number" id="topK" value="3" min="1" max="20"></div>
+      <div id="limitBox"><label>문항 수 제한 <span class="opt">(0=전체)</span></label><input type="number" id="limit" value="0" min="0"></div>
+    </div>
+
+    <label>답변 생성에 쓸 언어 모델</label>
+    <div class="checks" id="genChecks"></div>
+    <p class="hint warn" id="genWarn" hidden>⚠ HF 로컬 모델은 노트북에서 답변 하나에 몇 분 걸릴 수 있습니다. 라이브 데모에는 demo나 Ollama 모델을 쓰세요.</p>
+
+    <label>검색에 쓸 언어 모델 <span class="opt">(질문을 검색어로 다시 쓰기, 선택)</span></label>
+    <select id="rewriteModel"></select>
+
+    <div id="evalOnly">
+      <label>비교 조건 추가</label>
+      <div class="checks" id="extraChecks">
+        <label><input type="checkbox" value="closed_book">근거 없이 답변</label>
+        <label><input type="checkbox" value="oracle">정답 근거를 직접 제공</label>
+      </div>
+      <p class="hint">'정답 근거 제공'은 검색이 완벽할 때의 답변 성능 상한입니다.</p>
+      <label>답변 채점 방식</label>
+      <select id="judge">
+        <option value="rule">규칙: key_facts 포함 여부 (인용형은 조·항 포함)</option>
+        <option value="llm">LLM 채점: 정답과 의미 비교</option>
+      </select>
+      <div id="judgeBox"><label>채점에 쓸 모델</label><select id="judgeModel"></select></div>
+    </div>
+
+    <div id="askOnly">
+      <label>질문</label>
+      <textarea id="question" placeholder="예: 방송사가 오보였음을 알게 되었다면 무엇을 해야 하나요?"></textarea>
+    </div>
+
+    <details><summary>생성 프롬프트 수정</summary>
+      <textarea id="prompt"></textarea>
+    </details>
+
+    <div style="margin-top:14px"><button class="primary" id="runBtn">실행</button></div>
+    <div class="progress"><div id="bar"></div></div>
+    <div class="status" id="jobStatus">대기 중</div>
+    <div style="margin-top:8px"><button class="small" id="cancelBtn" hidden>중단</button></div>
+  </div>
+</section>
+
+<section id="results"><div class="card empty">설정을 마치고 <b>실행</b>을 누르면 결과가 여기에 나옵니다.</div></section>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pct = (x) => (x * 100).toFixed(1) + "%";
+const DEFAULT_PROMPT = "질문에 답하세요. 관련 사실, 조건과 예외를 간결하게 적으세요.";
+const EV = { all: "필수 근거 전부 찾음", partial: "일부 찾음", none: "찾지 못함", unknown: "근거 정보 없음" };
+const SERIES = ["--s1", "--s2", "--s3", "--s4", "--s5"];
+const COND_ORDER = ["bm25", "dense", "hybrid", "closed_book", "oracle"];
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+// ------------------------------------------------ 저장/불러오기
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem("rag_" + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("rag_" + k, JSON.stringify(v)); } catch {} },
+};
+let models = store.get("models", [{ name: "demo", type: "demo", model: "", base_url: "", api_key: "" }]);
+const emb = store.get("embedding", { type: "tfidf", model: "nlpai-lab/KURE-v1", base_url: "", api_key: "", query_prefix: "", doc_prefix: "" });
+$("#embType").value = emb.type; $("#embModel").value = emb.model; $("#embUrl").value = emb.base_url;
+$("#embKey").value = emb.api_key; $("#embQPre").value = emb.query_prefix; $("#embDPre").value = emb.doc_prefix;
+$("#prompt").value = store.get("prompt", DEFAULT_PROMPT);
+
+function embedding() {
+  const e = { type: $("#embType").value, model: $("#embModel").value.trim(), base_url: $("#embUrl").value.trim(),
+    api_key: $("#embKey").value, query_prefix: $("#embQPre").value, doc_prefix: $("#embDPre").value };
+  store.set("embedding", e); return e;
+}
+function syncEmb() {
+  const t = $("#embType").value;
+  $("#embModelBox").hidden = t === "tfidf"; $("#embApiBox").hidden = t !== "api";
+}
+["embType","embModel","embUrl","embKey","embQPre","embDPre"].forEach(id => $("#" + id).addEventListener("change", () => { syncEmb(); embedding(); }));
+syncEmb();
+
+// ------------------------------------------------ 언어 모델 목록
+const PRESETS = {
+  demo: { name: "demo", type: "demo", model: "", base_url: "" },
+  ollama: { name: "ollama-exaone", type: "api", model: "exaone3.5:2.4b", base_url: "http://localhost:11434/v1" },
+  openai: { name: "gpt-4o-mini", type: "api", model: "gpt-4o-mini", base_url: "https://api.openai.com/v1" },
+  exaone: { name: "exaone", type: "hf", model: "LGAI-EXAONE/EXAONE-3.5-2.4B-Instruct", base_url: "" },
+  kanana: { name: "kanana", type: "hf", model: "kakaocorp/kanana-2-3b-instruct", base_url: "" },
+  qwen: { name: "qwen", type: "hf", model: "Qwen/Qwen3.5-4B", base_url: "" },
+};
+const TYPE_LABEL = { api: "API", hf: "HF 로컬", demo: "데모" };
+function syncModelForm() {
+  const t = $("#mType").value; $("#mModelBox").hidden = t === "demo"; $("#mApiBox").hidden = t !== "api";
+}
+$("#mType").addEventListener("change", syncModelForm); syncModelForm();
+$("#preset").addEventListener("change", () => {
+  const p = PRESETS[$("#preset").value]; if (!p) return;
+  $("#mName").value = p.name; $("#mType").value = p.type; $("#mModel").value = p.model; $("#mUrl").value = p.base_url; syncModelForm();
+});
+$("#addModelBtn").addEventListener("click", () => {
+  const m = { name: $("#mName").value.trim(), type: $("#mType").value, model: $("#mModel").value.trim(), base_url: $("#mUrl").value.trim(), api_key: $("#mKey").value };
+  if (!m.name) return alert("표시 이름을 넣어 주세요.");
+  if (m.type !== "demo" && !m.model) return alert("모델 이름을 넣어 주세요.");
+  if (m.type === "api" && !m.base_url) return alert("API 주소를 넣어 주세요.");
+  if (models.some(x => x.name === m.name)) return alert("같은 이름의 모델이 이미 있습니다.");
+  models.push(m); store.set("models", models); renderModels();
+  ["mName","mModel","mKey"].forEach(id => $("#" + id).value = ""); $("#preset").value = "";
+});
+function renderModels() {
+  $("#modelList").innerHTML = models.length ? models.map((m, i) => `
+    <div class="model"><div class="info"><b>${esc(m.name)}</b><span>${TYPE_LABEL[m.type]}${m.model ? " · " + esc(m.model) : ""}${m.base_url ? " · " + esc(m.base_url) : ""}</span></div>
+    <button class="small" data-del="${i}">삭제</button></div>`).join("") : `<p class="hint">모델이 없습니다. 아래에서 추가하세요.</p>`;
+  $("#modelList").querySelectorAll("[data-del]").forEach(b => b.onclick = () => { models.splice(+b.dataset.del, 1); store.set("models", models); renderModels(); });
+  const chosen = new Set(store.get("gen", models.filter(m => m.type !== "hf").map(m => m.name)));
+  $("#genChecks").innerHTML = models.map(m => `<label><input type="checkbox" value="${esc(m.name)}" ${chosen.has(m.name) ? "checked" : ""}>${esc(m.name)}</label>`).join("") || `<span class="hint">먼저 모델을 추가하세요.</span>`;
+  $("#genChecks").querySelectorAll("input").forEach(c => c.onchange = () => { store.set("gen", checked("#genChecks")); syncGenWarn(); });
+  syncGenWarn();
+  const opts = models.map(m => `<option value="${esc(m.name)}">${esc(m.name)}</option>`).join("");
+  const rw = $("#rewriteModel").value, jm = $("#judgeModel").value;
+  $("#rewriteModel").innerHTML = `<option value="">사용 안 함 (질문 그대로 임베딩 검색)</option>` + opts;
+  $("#judgeModel").innerHTML = opts;
+  if (models.some(m => m.name === rw)) $("#rewriteModel").value = rw;
+  if (models.some(m => m.name === jm)) $("#judgeModel").value = jm;
+}
+function syncGenWarn() {
+  const sel = new Set([...document.querySelectorAll("#genChecks input:checked")].map(c => c.value));
+  $("#genWarn").hidden = !models.some(m => m.type === "hf" && sel.has(m.name));
+}
+renderModels();
+const checked = (sel) => [...document.querySelectorAll(sel + " input:checked")].map(c => c.value);
+
+// ------------------------------------------------ 파일 업로드
+const readFile = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ filename: f.name, text: r.result }); r.onerror = no; r.readAsText(f, "utf-8"); });
+async function api(path, method = "GET", body) {
+  const res = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || res.statusText);
+  return data;
+}
+function setStatus(id, text, kind = "") { const el = $(id); el.className = "status " + kind; el.innerHTML = text; }
+$("#corpusFile").addEventListener("change", async (e) => {
+  if (!e.target.files.length) return;
+  setStatus("#corpusStatus", "읽는 중…");
+  try { const files = await Promise.all([...e.target.files].map(readFile)); renderState(await api("/api/corpus", "POST", { files })); }
+  catch (err) { setStatus("#corpusStatus", esc(err.message), "err"); }
+});
+$("#evalFile").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  setStatus("#evalStatus", "읽는 중…");
+  try { renderState(await api("/api/eval", "POST", await readFile(f))); }
+  catch (err) { setStatus("#evalStatus", esc(err.message), "err"); }
+  e.target.value = "";
+});
+$("#sampleDev").addEventListener("click", async () => {
+  setStatus("#corpusStatus", "예시 데이터를 불러오는 중…");
+  try { renderState(await api("/api/sample", "POST", { eval: "dev" })); }
+  catch (err) { setStatus("#corpusStatus", esc(err.message), "err"); }
+});
+$("#quickDemo").addEventListener("click", async () => {
+  $("#embType").value = "tfidf"; syncEmb(); embedding();
+  if (!models.some(m => m.type === "demo")) { models.unshift({ name: "demo", type: "demo", model: "", base_url: "", api_key: "" }); store.set("models", models); }
+  const demoName = models.find(m => m.type === "demo").name;
+  store.set("gen", [demoName]); renderModels();
+  $("#rewriteModel").value = "";
+  setStatus("#corpusStatus", "예시 데이터를 불러오는 중…");
+  try { renderState(await api("/api/sample", "POST", { eval: "dev" })); setStatus("#jobStatus", "빠른 데모 설정 완료 · 질문을 넣고 실행하세요", "ok"); }
+  catch (err) { setStatus("#corpusStatus", esc(err.message), "err"); }
+});
+$("#evalClear").addEventListener("click", async () => renderState(await api("/api/eval", "DELETE")));
+
+let hasEval = false;
+function renderState(s) {
+  if (s.corpus) setStatus("#corpusStatus", `✓ ${esc(s.corpus.files.join(", "))} · 청크 <b>${s.corpus.n.toLocaleString()}</b>개<br><span style="color:var(--text-3)">예: ${esc(s.corpus.sample[0].id)} ${esc(s.corpus.sample[0].content.slice(0, 50))}…</span>`, "ok");
+  hasEval = !!s.eval;
+  if (s.eval) {
+    let t = `✓ ${esc(s.eval.file)} · 문항 <b>${s.eval.n}</b>개 (필수 근거 있음 ${s.eval.with_evidence}, 정답 있음 ${s.eval.with_answer})`;
+    if (s.eval.missing_ids.length) t += `<br><span style="color:var(--bad)">원본에 없는 근거 ID: ${esc(s.eval.missing_ids.join(", "))}</span>`;
+    setStatus("#evalStatus", t, "ok");
+  } else setStatus("#evalStatus", "없음: 프롬프트로 바로 검색만 할 수 있습니다.");
+  $("#evalClear").hidden = !s.eval;
+  $("#modeEvalLbl").classList.toggle("disabled", !hasEval);
+  $("#modeEvalLbl input").disabled = !hasEval;
+  if (!hasEval) document.querySelector('input[name=mode][value=ask]').checked = true;
+  syncMode();
+}
+const mode = () => document.querySelector("input[name=mode]:checked").value;
+function syncMode() {
+  $("#evalOnly").hidden = mode() !== "eval"; $("#limitBox").hidden = mode() !== "eval"; $("#askOnly").hidden = mode() !== "ask";
+  $("#judgeBox").hidden = $("#judge").value !== "llm";
+}
+document.querySelectorAll("input[name=mode]").forEach(r => r.addEventListener("change", syncMode));
+$("#judge").addEventListener("change", syncMode);
+
+// ------------------------------------------------ 실행
+$("#runBtn").addEventListener("click", async () => {
+  const methods = checked("#methodChecks"), gen = checked("#genChecks");
+  if (!methods.length) return alert("검색 방식을 하나 이상 고르세요.");
+  if (!gen.length) return alert("답변을 생성할 언어 모델을 하나 이상 고르세요.");
+  const e = embedding();
+  if (e.type !== "tfidf" && !e.model) return alert("임베딩 모델 이름을 넣어 주세요.");
+  store.set("prompt", $("#prompt").value);
+  const body = { embedding: e, models, methods, gen_models: gen, top_k: +$("#topK").value || 3,
+    rewrite_model: $("#rewriteModel").value || null, prompt: $("#prompt").value.trim() || null };
+  try {
+    if (mode() === "eval") {
+      Object.assign(body, { extra_conditions: checked("#extraChecks"), judge: $("#judge").value,
+        judge_model: $("#judgeModel").value, limit: +$("#limit").value || 0 });
+      await api("/api/run", "POST", body);
+    } else {
+      body.question = $("#question").value;
+      await api("/api/ask", "POST", body);
+    }
+    poll();
+  } catch (err) { setStatus("#jobStatus", esc(err.message), "err"); }
+});
+$("#cancelBtn").addEventListener("click", () => api("/api/job/cancel", "POST"));
+let lastShown = null;
+async function poll() {
+  const j = await api("/api/job");
+  const running = j.status === "running";
+  $("#runBtn").disabled = running; $("#cancelBtn").hidden = !running;
+  $("#bar").style.width = j.total ? (100 * j.done / j.total).toFixed(1) + "%" : (running ? "3%" : "0");
+  if (running) {
+    setStatus("#jobStatus", `${esc(j.message)} · ${j.done}/${j.total || "?"} · ${j.elapsed}초`);
+    setTimeout(poll, 1000); return;
+  }
+  if (j.status === "error") setStatus("#jobStatus", "오류: " + esc(j.error), "err");
+  else if (j.status === "done" || j.status === "cancelled") setStatus("#jobStatus", `${esc(j.message)} · ${j.elapsed}초`, "ok");
+  if (j.result && lastShown !== j.id) { lastShown = j.id; j.result.mode === "eval" ? renderEval(j.result) : renderAsk(j.result); }
+}
+
+// ------------------------------------------------ 툴팁
+const tip = $("#tip");
+function bindTips(root) {
+  root.querySelectorAll("[data-tip]").forEach(el => {
+    el.addEventListener("mousemove", (e) => { tip.innerHTML = el.dataset.tip; tip.style.display = "block";
+      tip.style.left = Math.min(e.clientX + 12, innerWidth - 290) + "px"; tip.style.top = (e.clientY + 12) + "px"; });
+    el.addEventListener("mouseleave", () => tip.style.display = "none");
+    el.addEventListener("click", (e) => { e.stopPropagation(); tip.innerHTML = el.dataset.tip; tip.style.display = "block";
+      tip.style.left = Math.min(e.clientX + 12, innerWidth - 290) + "px"; tip.style.top = (e.clientY + 12) + "px"; });
+  });
+}
+document.addEventListener("click", () => tip.style.display = "none");
+
+// ------------------------------------------------ 차트: 검색 성능 (누적 가로막대)
+function retrievalChart(rows) {
+  const W = 720, labelW = 120, right = 16, barH = 26, gap = 14, top = 6;
+  const keys = ["all", "partial", "none"];
+  const H = top + rows.length * (barH + gap) + 22;
+  const x = (v) => labelW + v * (W - labelW - right);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="검색 방식별 필수 근거 회수 상태">`;
+  [0, .25, .5, .75, 1].forEach(t => svg += `<line class="axis" x1="${x(t)}" x2="${x(t)}" y1="${top}" y2="${H - 20}" stroke-dasharray="${t ? "2 3" : ""}"/><text x="${x(t)}" y="${H - 6}" text-anchor="middle">${t * 100}%</text>`);
+  rows.forEach((r, i) => {
+    const y = top + i * (barH + gap), total = keys.reduce((s, k) => s + r[k], 0) || 1;
+    svg += `<text x="${labelW - 10}" y="${y + barH / 2 + 4}" text-anchor="end" style="fill:var(--text);font-size:12.5px">${esc(r.label)}</text>`;
+    let acc = 0;
+    keys.forEach((k, ki) => {
+      const v = r[k] / total; if (!v) return;
+      const x0 = x(acc), w = Math.max(x(acc + v) - x0 - (ki < keys.length - 1 ? 2 : 0), 1);
+      const tipText = `<b>${esc(r.label)}</b><br>${EV[k]}: ${r[k]}문항 (${pct(v)})`;
+      svg += `<rect x="${x0}" y="${y}" width="${w}" height="${barH}" rx="4" fill="var(--ev-${k})" data-tip="${esc(tipText)}"/>`;
+      if (w > 44) svg += `<text class="inlabel" x="${x0 + w / 2}" y="${y + barH / 2 + 4}" text-anchor="middle" style="pointer-events:none;${k === "partial" ? "fill:#191919" : ""}">${(v * 100).toFixed(0)}%</text>`;
+      acc += v;
+    });
+  });
+  return svg + "</svg>";
+}
+
+// ------------------------------------------------ 차트: 답변 성능 (모델별 묶은 막대)
+function answerChart(res) {
+  const conds = COND_ORDER.filter(c => res.conditions.includes(c));
+  const W = 720, H = 280, left = 40, right = 10, top = 18, bottom = 34;
+  const groups = res.models, gw = (W - left - right) / groups.length;
+  const inner = Math.min(gw * 0.8, conds.length * 44), bw = inner / conds.length;
+  const y = (v) => top + (1 - v) * (H - top - bottom);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="모델별 답변 정답률">`;
+  [0, .25, .5, .75, 1].forEach(t => svg += `<line class="axis" x1="${left}" x2="${W - right}" y1="${y(t)}" y2="${y(t)}" stroke-dasharray="${t ? "2 3" : ""}"/><text x="${left - 6}" y="${y(t) + 4}" text-anchor="end">${t * 100}%</text>`);
+  groups.forEach((m, gi) => {
+    const gx = left + gi * gw + (gw - inner) / 2;
+    svg += `<text x="${left + gi * gw + gw / 2}" y="${H - 12}" text-anchor="middle" style="fill:var(--text);font-size:12.5px">${esc(m)}</text>`;
+    conds.forEach((c, ci) => {
+      const a = res.answers.find(x => x.model === m && x.condition === c); if (!a) return;
+      const bx = gx + ci * bw + 1, w = Math.max(bw - 2, 2), y0 = y(a.accuracy), h = Math.max(y(0) - y0, 1);
+      const col = `var(${SERIES[COND_ORDER.indexOf(c)]})`;
+      const t = `<b>${esc(m)} · ${esc(a.label)}</b><br>정답률 ${pct(a.accuracy)} (${a.correct}/${a.n})` +
+        (c !== "closed_book" && c !== "oracle" ? `<br>오답 중 검색 단계 ${a.wrong_retrieval_stage} · 답변 단계 ${a.wrong_answer_stage}` : "") +
+        (a.errors ? `<br>생성 오류 ${a.errors}건` : "");
+      svg += `<path d="M${bx},${y(0)} V${y0 + Math.min(4, h)} q0,-4 4,-4 H${bx + w - 4} q4,0 4,4 V${y(0)} Z" fill="${col}" data-tip="${esc(t)}"/>`;
+      if (bw >= 26) svg += `<text class="val" x="${bx + w / 2}" y="${y0 - 4}" text-anchor="middle">${(a.accuracy * 100).toFixed(0)}</text>`;
+    });
+  });
+  const legend = conds.map(c => `<span><i style="background:var(${SERIES[COND_ORDER.indexOf(c)]})"></i>${esc(res.method_labels[c])}</span>`).join("");
+  return `<div class="legend">${legend}</div>` + svg + "</svg>";
+}
+
+// ------------------------------------------------ 결과: 평가 모드
+let RES = null;
+function renderEval(res) {
+  RES = res;
+  const rr = res.retrieval, ans = res.answers.filter(a => res.methods.includes(a.condition));
+  const best = [...rr].sort((a, b) => (b.all / (b.all + b.partial + b.none || 1)) - (a.all / (a.all + a.partial + a.none || 1)))[0];
+  const bestAns = [...res.answers].sort((a, b) => b.accuracy - a.accuracy)[0];
+  const wrongR = ans.reduce((s, a) => s + a.wrong_retrieval_stage, 0), wrongA = ans.reduce((s, a) => s + a.wrong_answer_stage, 0);
+  const judgeTxt = res.judge === "llm" ? `LLM 채점(${esc(res.judge_model)})` : "규칙 채점(key_facts)";
+  let h = `${res.partial ? `<div class="card status err">중단되어 일부 문항만 집계했습니다.</div>` : ""}
+  <div class="kpis">
+    <div class="kpi"><div class="v">${res.n}</div><div class="k">평가 문항 · Top-${res.top_k}</div></div>
+    <div class="kpi"><div class="v">${best ? pct(best.all / (best.all + best.partial + best.none || 1)) : "-"}</div><div class="k">최고 근거 전부 회수율 · ${best ? esc(best.label) : ""}</div></div>
+    <div class="kpi"><div class="v">${bestAns ? pct(bestAns.accuracy) : "-"}</div><div class="k">최고 정답률 · ${bestAns ? esc(bestAns.model + " / " + bestAns.label) : ""}</div></div>
+    <div class="kpi"><div class="v">${wrongR} : ${wrongA}</div><div class="k">오답 출처 검색 단계 : 답변 단계</div></div>
+  </div>
+
+  <div class="card">
+    <div class="chart-head"><h2>검색 성능: 필수 근거를 찾았나</h2></div>
+    <p class="hint" style="margin:0 0 6px">검색 방식마다 Top-${res.top_k} 안에 필수 근거가 몇 문항에서 들어왔는지. 임베딩: ${esc(res.embedding.type === "tfidf" ? "데모 TF-IDF" : res.embedding.model)}${res.rewrite_model ? ` · 검색어 재작성: ${esc(res.rewrite_model)}` : ""}</p>
+    <div class="legend">${["all","partial","none"].map(k => `<span><i style="background:var(--ev-${k})"></i>${EV[k]}</span>`).join("")}</div>${rr[0] && rr[0].unknown ? `<p class="hint" style="margin:0 0 4px">필수 근거가 지정되지 않은 ${rr[0].unknown}문항은 검색 그래프에서 제외했습니다.</p>` : ""}
+    ${retrievalChart(rr)}
+    <div class="scroll"><table style="margin-top:8px"><tr><th>검색 방식</th><th class="num">전부 찾음</th><th class="num">일부</th><th class="num">못 찾음</th><th class="num">MRR</th></tr>
+    ${rr.map(r => `<tr><td>${esc(r.label)}</td><td class="num">${r.all}</td><td class="num">${r.partial}</td><td class="num">${r.none}</td><td class="num">${r.mrr ?? "-"}</td></tr>`).join("")}</table></div>
+  </div>
+
+  <div class="card">
+    <div class="chart-head"><h2>답변 성능: 근거로 정확히 답했나</h2></div>
+    <p class="hint" style="margin:0 0 6px">모델별로 검색 방식(조건)에 따른 정답률. ${judgeTxt}</p>
+    ${answerChart(res)}
+  </div>
+
+  <div class="card">
+    <h2>오답은 어디서 시작됐나</h2>
+    <p class="hint" style="margin:0 0 8px">같은 문항의 검색 결과와 답변 채점을 함께 봅니다. <b>검색 단계</b> = 필수 근거를 다 못 찾은 상태에서 틀림, <b>답변 단계</b> = 근거를 다 찾았는데도 틀림.</p>
+    <div class="scroll"><table>
+      <tr><th>모델</th><th>검색 방식</th><th class="num">정답률</th><th>오답 출처</th><th class="num">검색 단계</th><th class="num">답변 단계</th><th class="num">근거 전부 찾았을 때</th><th class="num">일부일 때</th><th class="num">못 찾았을 때</th></tr>
+      ${ans.map(a => {
+        const w = a.n - a.correct || 1, be = a.by_evidence;
+        const cell = (s) => be[s].n ? `${pct(be[s].correct / be[s].n)} <span style="color:var(--text-3)">(${be[s].n})</span>` : "-";
+        return `<tr><td>${esc(a.model)}</td><td>${esc(a.label)}</td><td class="num">${pct(a.accuracy)}</td>
+        <td><div class="bar2" data-tip="${esc(`검색 단계 ${a.wrong_retrieval_stage} · 답변 단계 ${a.wrong_answer_stage}`)}"><span style="width:${100 * a.wrong_retrieval_stage / w}%;background:var(--ev-none)"></span><span style="width:${100 * a.wrong_answer_stage / w}%;background:var(--s1)"></span></div></td>
+        <td class="num">${a.wrong_retrieval_stage}</td><td class="num">${a.wrong_answer_stage}</td><td class="num">${cell("all")}</td><td class="num">${cell("partial")}</td><td class="num">${cell("none")}</td></tr>`;
+      }).join("")}
+    </table></div>
+    <div class="legend" style="margin-top:8px"><span><i style="background:var(--ev-none)"></i>검색 단계에서 시작된 오답</span><span><i style="background:var(--s1)"></i>답변 단계에서 생긴 오답</span></div>
+    <div class="note">읽는 법: '근거 전부 찾았을 때' 정답률이 낮으면 생성 모델(프롬프트) 문제, '못 찾았을 때' 문항이 많으면 임베딩·검색 방식 문제입니다.${res.conditions.includes("oracle") ? " '정답 근거 제공' 조건의 정답률이 그 모델의 상한입니다." : ""}</div>
+  </div>
+
+  <div class="card">
+    <div class="chart-head"><h2>문항별 결과</h2><a href="/api/result.json" download><button class="small">결과 JSON 받기</button></a></div>
+    <div class="filters">
+      <select id="fModel">${res.models.map(m => `<option>${esc(m)}</option>`).join("")}</select>
+      <select id="fCond">${COND_ORDER.filter(c => res.conditions.includes(c)).map(c => `<option value="${c}">${esc(res.method_labels[c])}</option>`).join("")}</select>
+      <select id="fShow"><option value="all">전체</option><option value="wrong">오답만</option><option value="r">검색 단계 오답</option><option value="a">답변 단계 오답</option></select>
+    </div>
+    <div class="scroll" id="qTable"></div>
+    <p class="hint">결과 파일: ${esc(res.saved_to || "")}</p>
+  </div>`;
+  $("#results").innerHTML = h;
+  ["#fModel", "#fCond", "#fShow"].forEach(s => $(s).addEventListener("change", renderRows));
+  renderRows(); bindTips($("#results"));
+  if (innerWidth < 960) $("#results").scrollIntoView({ behavior: "smooth" });
+}
+function renderRows() {
+  const m = $("#fModel").value, c = $("#fCond").value, show = $("#fShow").value;
+  const rows = RES.rows.map(r => ({ r, g: r.gen.find(g => g.model === m && g.condition === c), ret: r.retrieval[c] })).filter(x => x.g)
+    .filter(x => show === "all" || (!x.g.correct && (show === "wrong" || (show === "r" && x.g.evidence !== "all" && x.g.evidence !== "unknown") || (show === "a" && x.g.evidence === "all"))));
+  $("#qTable").innerHTML = `<table><tr><th>문항</th><th>질문</th><th>검색</th><th>답변</th></tr>` + rows.map((x, i) => `
+    <tr class="qrow" data-i="${i}"><td>${esc(x.r.qid)}</td><td>${esc(x.r.question)}</td>
+    <td><span class="pill ${x.ret.status}">${EV[x.ret.status]}</span></td><td><span class="pill ${x.g.correct ? "ok" : "bad"}">${x.g.correct ? "✓ 정답" : "✗ 오답"}</span></td></tr>
+    <tr class="detail" id="d${i}" hidden><td colspan="4">
+      ${x.r.query !== x.r.question ? `<div><b>검색어</b> ${esc(x.r.query)}</div>` : ""}
+      <div><b>참고 정답</b> ${esc(x.r.answer)} ${x.r.key_facts.length ? `<span style="color:var(--text-3)">· key_facts: ${esc(x.r.key_facts.join(", "))}</span>` : ""}</div>
+      <div><b>필수 근거</b> ${esc(x.r.gold_ids.join(", ") || "-")}</div>
+      <div style="margin-top:6px"><b>검색된 근거</b></div>
+      ${x.ret.top.map(d => `<div class="doc ${d.gold ? "gold" : ""}"><b>${esc(d.id)}</b>${d.gold ? " ✓필수 근거" : ""}${d.score != null ? ` · ${d.score}` : ""}\n${esc(d.content)}</div>`).join("") || `<div class="doc">근거 없음</div>`}
+      <div style="margin-top:6px"><b>모델 답변</b> <span style="color:var(--text-3)">${esc(x.g.reason)} · ${x.g.latency}초</span></div>
+      <div class="ans">${esc(x.g.answer || "(빈 답변)")}</div>
+    </td></tr>`).join("") + `</table>` + (rows.length ? "" : `<p class="hint">조건에 맞는 문항이 없습니다.</p>`);
+  $("#qTable").querySelectorAll(".qrow").forEach(tr => tr.onclick = () => { const d = $("#d" + tr.dataset.i); d.hidden = !d.hidden; });
+}
+
+// ------------------------------------------------ 결과: 프롬프트 모드
+function renderAsk(res) {
+  const methods = Object.keys(res.retrieval);
+  let h = `<div class="card"><h2>질문</h2><div>${esc(res.question)}</div>
+    ${res.query !== res.question ? `<p class="hint">검색어로 바꾼 질의: ${esc(res.query)}</p>` : ""}
+    <div class="note">평가 데이터 없이 실행해 정답 여부는 채점하지 않습니다. 검색된 근거와 모델 답변을 나란히 비교하세요.</div></div>
+    <div class="card"><h2>검색 결과 (Top-${res.top_k})</h2>
+    <div class="tabs">${methods.map((m, i) => `<button class="${i ? "" : "on"}" data-tab="${m}">${esc({bm25:"BM25",dense:"Dense(임베딩)",hybrid:"Hybrid(RRF)"}[m])}</button>`).join("")}</div>
+    ${methods.map((m, i) => `<div data-pane="${m}" ${i ? "hidden" : ""}>${res.retrieval[m].map((d, r) => `
+      <div class="doc-card"><div class="meta">${r + 1}위 · ${esc(d.id)} · 점수 ${d.score}</div>${d.title ? `<div><b>${esc(d.title)}</b></div>` : ""}<div class="body">${esc(d.content)}</div></div>`).join("")}</div>`).join("")}
+    </div>
+    <div class="card"><h2>모델 답변</h2><div class="grid2">
+    ${res.answers.map(a => `<div class="doc-card"><div class="meta">${esc(a.model)} · ${esc({bm25:"BM25",dense:"Dense(임베딩)",hybrid:"Hybrid(RRF)"}[a.method])} 근거 · ${a.latency}초</div><div class="body" style="max-height:none">${esc(a.answer)}</div></div>`).join("")}
+    </div></div>`;
+  $("#results").innerHTML = h;
+  $("#results").querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
+    $("#results").querySelectorAll("[data-tab]").forEach(x => x.classList.toggle("on", x === b));
+    $("#results").querySelectorAll("[data-pane]").forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
+  });
+  if (innerWidth < 960) $("#results").scrollIntoView({ behavior: "smooth" });
+}
+
+api("/api/state").then(s => { renderState(s); if (s.job.status === "running") poll(); else if (s.job.id) poll(); }).catch(() => {});
+</script>
+</body>
+</html>
